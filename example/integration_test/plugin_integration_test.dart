@@ -6,7 +6,7 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('coverage API integration test', (WidgetTester tester) async {
-    // 初始化覆盖率API
+    // Initialize coverage API
     const sourceMap = '''
     {
       "files": {"test_file": "lib/test.dart"},
@@ -16,21 +16,21 @@ void main() {
 
     CodeCoverageApi.instance.initialize(sourceMap);
 
-    // 验证初始化成功
+    // Verify initialization success
     expect(CodeCoverageApi.instance.isInitialized, true);
 
-    // 记录一些覆盖率数据
+    // Record some coverage data
     CoverageCollector.hit('test_file', 1);
     CoverageCollector.hit('test_file', 3);
     CoverageCollector.hit('test_file', 5);
 
-    // 验证统计数据
+    // Verify statistics
     final stats = CodeCoverageApi.instance.getStats();
     expect(stats.totalLines, 5);
     expect(stats.executedLines, 3);
     expect(stats.coveragePercentage, 60.0);
 
-    // 生成LCOV
+    // Generate LCOV
     final lcov = CodeCoverageApi.instance.generateLcov(testName: 'integration-test');
     expect(lcov, contains('SF:lib/test.dart'));
     expect(lcov, contains('DA:1,1'));

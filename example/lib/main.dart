@@ -1,24 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_live_coverage/flutter_live_coverage.dart';
 
-// 注意：在实际使用中，您需要先运行插桩命令：
-// dart run code_coverage:coverage_instrument -p ./your_app
-// 然后导入生成的 coverage_init.dart 文件
+// Note: In actual usage, you need to run the instrumentation command first:
+// dart run flutter_live_coverage:coverage_instrument -p ./your_app
+// Then import the generated coverage_init.dart file
 
 void main() {
-  // 示例：使用内联源码映射初始化（实际项目中使用生成的文件）
+  // Example: Initialize with inline source map (use generated file in real projects)
   _initDemoCoverage();
 
   runApp(const MyApp());
 }
 
-/// 演示用的覆盖率初始化
+/// Demo coverage initialization
 void _initDemoCoverage() {
-  // 在实际项目中，您应该使用CLI生成的初始化代码：
+  // In real projects, you should use CLI-generated initialization code:
   // import 'coverage_init.dart';
   // initCoverage();
 
-  // 这里我们使用一个空的源码映射进行演示
+  // Here we use an empty source map for demonstration
   const demoSourceMap = '''
   {
     "files": {},
@@ -55,7 +55,7 @@ class CoverageDemoPage extends StatefulWidget {
 class _CoverageDemoPageState extends State<CoverageDemoPage> {
   final _api = CodeCoverageApi.instance;
   CoverageStats? _stats;
-  String _status = '就绪';
+  String _status = 'Ready';
   bool _isLoading = false;
   List<CoverageFileInfo> _localFiles = [];
 
@@ -82,18 +82,18 @@ class _CoverageDemoPageState extends State<CoverageDemoPage> {
   Future<void> _saveLocally() async {
     setState(() {
       _isLoading = true;
-      _status = '正在保存...';
+      _status = 'Saving...';
     });
 
     try {
       final file = await _api.saveToFile(testName: 'demo-test');
       setState(() {
-        _status = '已保存: ${file.path}';
+        _status = 'Saved: ${file.path}';
       });
       await _loadLocalFiles();
     } catch (e) {
       setState(() {
-        _status = '保存失败: $e';
+        _status = 'Save failed: $e';
       });
     } finally {
       setState(() {
@@ -103,7 +103,7 @@ class _CoverageDemoPageState extends State<CoverageDemoPage> {
   }
 
   Future<void> _configureS3() async {
-    // 显示配置对话框
+    // Show configuration dialog
     final result = await showDialog<S3Config>(
       context: context,
       builder: (context) => const S3ConfigDialog(),
@@ -112,7 +112,7 @@ class _CoverageDemoPageState extends State<CoverageDemoPage> {
     if (result != null) {
       _api.configureS3(result);
       setState(() {
-        _status = 'S3已配置: ${result.bucket}';
+        _status = 'S3 configured: ${result.bucket}';
       });
     }
   }
@@ -120,28 +120,28 @@ class _CoverageDemoPageState extends State<CoverageDemoPage> {
   Future<void> _uploadToS3() async {
     if (!_api.isS3Configured) {
       setState(() {
-        _status = '请先配置S3';
+        _status = 'Please configure S3 first';
       });
       return;
     }
 
     setState(() {
       _isLoading = true;
-      _status = '正在上传到S3...';
+      _status = 'Uploading to S3...';
     });
 
     try {
       final result = await _api.uploadToS3(testName: 'demo-test');
       setState(() {
         if (result.success) {
-          _status = '上传成功: ${result.url}';
+          _status = 'Upload success: ${result.url}';
         } else {
-          _status = '上传失败: ${result.error}';
+          _status = 'Upload failed: ${result.error}';
         }
       });
     } catch (e) {
       setState(() {
-        _status = '上传错误: $e';
+        _status = 'Upload error: $e';
       });
     } finally {
       setState(() {
@@ -153,34 +153,34 @@ class _CoverageDemoPageState extends State<CoverageDemoPage> {
   Future<void> _exportAll() async {
     setState(() {
       _isLoading = true;
-      _status = '正在导出...';
+      _status = 'Exporting...';
     });
 
     try {
       final result = await _api.exportCoverage(
         testName: 'demo-export',
         uploadToS3: _api.isS3Configured,
-        // S3上传成功后自动删除本地文件以节省空间
+        // Auto-delete local file after successful S3 upload to save space
         deleteLocalOnUploadSuccess: _api.isS3Configured,
       );
 
       setState(() {
         final parts = <String>[];
         if (result.localFileDeleted) {
-          parts.add('本地: 已上传后删除');
+          parts.add('Local: deleted after upload');
         } else if (result.localFile != null) {
-          parts.add('本地: 已保存');
+          parts.add('Local: saved');
         }
         if (result.s3Result != null) {
-          parts.add('S3: ${result.s3Result!.success ? "成功" : "失败"}');
+          parts.add('S3: ${result.s3Result!.success ? "success" : "failed"}');
         }
-        parts.add('覆盖率: ${result.stats.coveragePercentage.toStringAsFixed(2)}%');
+        parts.add('Coverage: ${result.stats.coveragePercentage.toStringAsFixed(2)}%');
         _status = parts.join(', ');
       });
       await _loadLocalFiles();
     } catch (e) {
       setState(() {
-        _status = '导出失败: $e';
+        _status = 'Export failed: $e';
       });
     } finally {
       setState(() {
@@ -193,7 +193,7 @@ class _CoverageDemoPageState extends State<CoverageDemoPage> {
     _api.reset();
     _refreshStats();
     setState(() {
-      _status = '覆盖率数据已重置';
+      _status = 'Coverage data reset';
     });
   }
 
@@ -201,7 +201,7 @@ class _CoverageDemoPageState extends State<CoverageDemoPage> {
     final count = await _api.cleanupLocalFiles(keepCount: 5);
     await _loadLocalFiles();
     setState(() {
-      _status = '已清理 $count 个旧文件';
+      _status = 'Cleaned up $count old files';
     });
   }
 
@@ -217,7 +217,7 @@ class _CoverageDemoPageState extends State<CoverageDemoPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // 统计信息卡片
+            // Statistics card
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16),
@@ -225,28 +225,28 @@ class _CoverageDemoPageState extends State<CoverageDemoPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '覆盖率统计',
+                      'Coverage Statistics',
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                     const SizedBox(height: 8),
                     if (_stats != null) ...[
-                      Text('文件数: ${_stats!.totalFiles}'),
-                      Text('总行数: ${_stats!.totalLines}'),
-                      Text('已执行行: ${_stats!.executedLines}'),
+                      Text('Files: ${_stats!.totalFiles}'),
+                      Text('Total lines: ${_stats!.totalLines}'),
+                      Text('Executed lines: ${_stats!.executedLines}'),
                       Text(
-                        '覆盖率: ${_stats!.coveragePercentage.toStringAsFixed(2)}%',
+                        'Coverage: ${_stats!.coveragePercentage.toStringAsFixed(2)}%',
                         style: const TextStyle(
                           fontWeight: FontWeight.bold,
                           fontSize: 18,
                         ),
                       ),
                     ] else
-                      const Text('无数据'),
+                      const Text('No data'),
                     const SizedBox(height: 8),
                     ElevatedButton.icon(
                       onPressed: _refreshStats,
                       icon: const Icon(Icons.refresh),
-                      label: const Text('刷新'),
+                      label: const Text('Refresh'),
                     ),
                   ],
                 ),
@@ -255,7 +255,7 @@ class _CoverageDemoPageState extends State<CoverageDemoPage> {
 
             const SizedBox(height: 16),
 
-            // 操作按钮
+            // Action buttons
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16),
@@ -263,7 +263,7 @@ class _CoverageDemoPageState extends State<CoverageDemoPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '操作',
+                      'Actions',
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                     const SizedBox(height: 8),
@@ -274,7 +274,7 @@ class _CoverageDemoPageState extends State<CoverageDemoPage> {
                         ElevatedButton.icon(
                           onPressed: _isLoading ? null : _saveLocally,
                           icon: const Icon(Icons.save),
-                          label: const Text('保存本地'),
+                          label: const Text('Save Local'),
                         ),
                         ElevatedButton.icon(
                           onPressed: _configureS3,
@@ -283,7 +283,7 @@ class _CoverageDemoPageState extends State<CoverageDemoPage> {
                                 ? Icons.cloud_done
                                 : Icons.cloud_off,
                           ),
-                          label: const Text('配置S3'),
+                          label: const Text('Configure S3'),
                         ),
                         ElevatedButton.icon(
                           onPressed:
@@ -291,17 +291,17 @@ class _CoverageDemoPageState extends State<CoverageDemoPage> {
                                   ? null
                                   : _uploadToS3,
                           icon: const Icon(Icons.cloud_upload),
-                          label: const Text('上传S3'),
+                          label: const Text('Upload S3'),
                         ),
                         ElevatedButton.icon(
                           onPressed: _isLoading ? null : _exportAll,
                           icon: const Icon(Icons.import_export),
-                          label: const Text('导出全部'),
+                          label: const Text('Export All'),
                         ),
                         OutlinedButton.icon(
                           onPressed: _resetCoverage,
                           icon: const Icon(Icons.restart_alt),
-                          label: const Text('重置'),
+                          label: const Text('Reset'),
                         ),
                       ],
                     ),
@@ -312,7 +312,7 @@ class _CoverageDemoPageState extends State<CoverageDemoPage> {
 
             const SizedBox(height: 16),
 
-            // 状态显示
+            // Status display
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16),
@@ -320,7 +320,7 @@ class _CoverageDemoPageState extends State<CoverageDemoPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '状态',
+                      'Status',
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                     const SizedBox(height: 8),
@@ -335,7 +335,7 @@ class _CoverageDemoPageState extends State<CoverageDemoPage> {
 
             const SizedBox(height: 16),
 
-            // 本地文件列表
+            // Local files list
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16),
@@ -346,19 +346,19 @@ class _CoverageDemoPageState extends State<CoverageDemoPage> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          '本地文件 (${_localFiles.length})',
+                          'Local Files (${_localFiles.length})',
                           style: Theme.of(context).textTheme.titleLarge,
                         ),
                         IconButton(
                           onPressed: _cleanupFiles,
                           icon: const Icon(Icons.delete_sweep),
-                          tooltip: '清理旧文件',
+                          tooltip: 'Cleanup old files',
                         ),
                       ],
                     ),
                     const SizedBox(height: 8),
                     if (_localFiles.isEmpty)
-                      const Text('暂无保存的文件')
+                      const Text('No saved files')
                     else
                       ...List.generate(
                         _localFiles.length > 5 ? 5 : _localFiles.length,
@@ -381,7 +381,7 @@ class _CoverageDemoPageState extends State<CoverageDemoPage> {
                       ),
                     if (_localFiles.length > 5)
                       Text(
-                        '... 还有 ${_localFiles.length - 5} 个文件',
+                        '... and ${_localFiles.length - 5} more files',
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                   ],
@@ -395,7 +395,7 @@ class _CoverageDemoPageState extends State<CoverageDemoPage> {
   }
 }
 
-/// S3配置对话框
+/// S3 configuration dialog
 class S3ConfigDialog extends StatefulWidget {
   const S3ConfigDialog({super.key});
 
@@ -436,7 +436,7 @@ class _S3ConfigDialogState extends State<S3ConfigDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('配置S3'),
+      title: const Text('Configure S3'),
       content: Form(
         key: _formKey,
         child: SingleChildScrollView(
@@ -446,27 +446,27 @@ class _S3ConfigDialogState extends State<S3ConfigDialog> {
               TextFormField(
                 controller: _bucketController,
                 decoration: const InputDecoration(labelText: 'Bucket'),
-                validator: (v) => v?.isEmpty ?? true ? '必填' : null,
+                validator: (v) => v?.isEmpty ?? true ? 'Required' : null,
               ),
               TextFormField(
                 controller: _regionController,
                 decoration: const InputDecoration(labelText: 'Region'),
-                validator: (v) => v?.isEmpty ?? true ? '必填' : null,
+                validator: (v) => v?.isEmpty ?? true ? 'Required' : null,
               ),
               TextFormField(
                 controller: _accessKeyController,
                 decoration: const InputDecoration(labelText: 'Access Key ID'),
-                validator: (v) => v?.isEmpty ?? true ? '必填' : null,
+                validator: (v) => v?.isEmpty ?? true ? 'Required' : null,
               ),
               TextFormField(
                 controller: _secretKeyController,
                 decoration: const InputDecoration(labelText: 'Secret Access Key'),
                 obscureText: true,
-                validator: (v) => v?.isEmpty ?? true ? '必填' : null,
+                validator: (v) => v?.isEmpty ?? true ? 'Required' : null,
               ),
               TextFormField(
                 controller: _prefixController,
-                decoration: const InputDecoration(labelText: 'Prefix (可选)'),
+                decoration: const InputDecoration(labelText: 'Prefix (optional)'),
               ),
             ],
           ),
@@ -475,11 +475,11 @@ class _S3ConfigDialogState extends State<S3ConfigDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
+          child: const Text('Cancel'),
         ),
         ElevatedButton(
           onPressed: _submit,
-          child: const Text('确定'),
+          child: const Text('OK'),
         ),
       ],
     );

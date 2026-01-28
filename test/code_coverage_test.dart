@@ -4,7 +4,7 @@ import 'package:flutter_live_coverage/flutter_live_coverage.dart';
 void main() {
   group('CoverageCollector', () {
     setUp(() {
-      // 每个测试前清除状态
+      // Clear state before each test
       CoverageCollector.instance.clear();
     });
 
@@ -32,7 +32,7 @@ void main() {
 
       CoverageCollector.instance.loadSourceMap(sourceMap);
 
-      // 记录行执行
+      // Record line execution
       CoverageCollector.hit('abc123', 1);
       CoverageCollector.hit('abc123', 5);
 
@@ -51,7 +51,7 @@ void main() {
 
       CoverageCollector.instance.loadSourceMap(sourceMap);
 
-      // 执行2行
+      // Execute 2 lines
       CoverageCollector.hit('abc123', 1);
       CoverageCollector.hit('abc123', 5);
 
@@ -79,7 +79,7 @@ void main() {
       CoverageCollector.instance.reset();
 
       expect(CoverageCollector.instance.isLineExecuted('abc123', 1), false);
-      // 源码映射仍然存在
+      // Source map still exists
       expect(CoverageCollector.instance.isInitialized, true);
     });
   });
@@ -117,7 +117,7 @@ void main() {
 
   group('CodeCoverageApi', () {
     setUp(() {
-      // 重置API和收集器
+      // Reset API and collector
       CodeCoverageApi.resetInstance();
       CoverageCollector.instance.clear();
     });
@@ -142,7 +142,7 @@ void main() {
 
       expect(api.isInitialized, true);
 
-      // 记录一些行
+      // Record some lines
       api.recordHit('file1', 1);
       api.recordHit('file2', 10);
 

@@ -1,27 +1,27 @@
-/// Flutter运行时代码覆盖率插件
+/// Flutter Runtime Code Coverage Plugin
 ///
-/// 此插件提供以下功能：
-/// - 运行时代码覆盖率收集（支持Release模式）
-/// - LCOV格式覆盖率报告生成
-/// - 本地文件存储
-/// - AWS S3上传支持
+/// This plugin provides the following features:
+/// - Runtime code coverage collection (supports Release mode)
+/// - LCOV format coverage report generation
+/// - Local file storage
+/// - AWS S3 upload support
 ///
-/// ## 快速开始
+/// ## Quick Start
 ///
-/// 1. 使用CLI工具对项目进行插桩：
+/// 1. Instrument your project using the CLI tool:
 /// ```bash
 /// dart run flutter_live_coverage:coverage_instrument -p ./your_app
 /// ```
 ///
-/// 2. 在应用中初始化覆盖率收集：
+/// 2. Initialize coverage collection in your app:
 /// ```dart
 /// import 'package:flutter_live_coverage/flutter_live_coverage.dart';
-/// import 'coverage_init.dart'; // CLI生成的初始化文件
+/// import 'coverage_init.dart'; // CLI-generated initialization file
 ///
 /// void main() {
-///   initCoverage(); // 初始化覆盖率收集
+///   initCoverage(); // Initialize coverage collection
 ///
-///   // 可选：配置S3上传
+///   // Optional: Configure S3 upload
 ///   CodeCoverageApi.instance.configureS3(S3Config(
 ///     bucket: 'my-bucket',
 ///     region: 'us-west-2',
@@ -33,28 +33,28 @@
 /// }
 /// ```
 ///
-/// 3. 导出覆盖率数据：
+/// 3. Export coverage data:
 /// ```dart
 /// final result = await CodeCoverageApi.instance.exportCoverage();
 /// print('Coverage: ${result.stats.coveragePercentage}%');
 /// ```
 library;
 
-// 核心组件
+// Core components
 export 'src/coverage_collector.dart';
 export 'src/lcov_generator.dart';
 
-// 存储
+// Storage
 export 'src/storage/coverage_storage.dart';
 
-// S3上传
+// S3 upload
 export 'src/s3/s3_config.dart';
 export 'src/s3/s3_uploader.dart';
 
-// 插桩工具（仅用于CLI）
+// Instrumentation tools (CLI only)
 export 'src/instrumenter/source_map.dart';
 export 'src/instrumenter/dart_parser.dart';
 export 'src/instrumenter/code_instrumenter.dart';
 
-// 主API
+// Main API
 export 'src/api/coverage_api.dart';
