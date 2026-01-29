@@ -37,7 +37,17 @@ class ExecutableLineVisitor extends RecursiveAstVisitor<void> {
 
   @override
   void visitIfStatement(IfStatement node) {
-    _recordLine(node.offset);
+    // Check if this IfStatement is a direct elseStatement of another IfStatement
+    // (i.e., this is an "else if"). If so, don't record its line because we can't
+    // insert a hit call between "}" and "else if" - that would be a syntax error.
+    // Only insert hit after the entire if-else chain completes.
+    final parent = node.parent;
+    if (parent is IfStatement && parent.elseStatement == node) {
+      // This is an "else if" - skip recording this line
+      // The parent if statement's line is already recorded
+    } else {
+      _recordLine(node.offset);
+    }
     super.visitIfStatement(node);
   }
 
