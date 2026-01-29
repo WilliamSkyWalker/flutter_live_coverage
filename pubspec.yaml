@@ -1,6 +1,6 @@
 name: flutter_live_coverage
 description: "Flutter runtime code coverage plugin supporting Release mode. Collects line-level coverage data with LCOV output and S3 upload support."
-version: 1.0.0
+version: 1.1.0
 homepage: https://github.com/WilliamSkyWalker/flutter_live_coverage
 repository: https://github.com/WilliamSkyWalker/flutter_live_coverage
 issue_tracker: https://github.com/WilliamSkyWalker/flutter_live_coverage/issues

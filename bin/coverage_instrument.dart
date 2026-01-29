@@ -129,6 +129,9 @@ class ProjectInstrumenter {
   final bool verbose;
   final SourceMap sourceMap = SourceMap();
 
+  /// Track library files that need coverage import (for part files)
+  final Set<String> _libraryFilesNeedingImport = {};
+
   ProjectInstrumenter({
     required this.projectRoot,
     this.outputDir,
@@ -169,10 +172,33 @@ class ProjectInstrumenter {
       await outDir.create(recursive: true);
     }
 
+    // First pass: identify part files and their library files
+    final Map<String, ParseResult> parseResults = {};
+    final Map<String, String> partFileToLibrary = {};
+
+    for (final file in dartFiles) {
+      final content = await file.readAsString();
+      final relativePath = path.relative(file.path, from: projectRoot);
+      final parseResult = DartFileParser.parseFile(file.path, content);
+      parseResults[file.path] = parseResult;
+
+      if (parseResult.isPartFile) {
+        // Try to find the library file this part belongs to
+        final libraryPath = _findLibraryFile(file.path, content);
+        if (libraryPath != null) {
+          partFileToLibrary[file.path] = libraryPath;
+          _libraryFilesNeedingImport.add(libraryPath);
+          if (verbose) {
+            print('    Part file: $relativePath -> Library: ${path.relative(libraryPath, from: projectRoot)}');
+          }
+        }
+      }
+    }
+
     // Process each file
     int processedCount = 0;
     for (final file in dartFiles) {
-      await _instrumentFile(file);
+      await _instrumentFile(file, parseResults[file.path]!);
       processedCount++;
       if (verbose) {
         final relativePath = path.relative(file.path, from: projectRoot);
@@ -198,6 +224,49 @@ class ProjectInstrumenter {
       sourceMapPath: sourceMapPath,
       initFilePath: initFilePath,
     );
+  }
+
+  /// Find the library file for a part file
+  String? _findLibraryFile(String partFilePath, String content) {
+    // Extract the part of directive: part of 'file.dart' or part of "file.dart"
+    final partOfMatch = RegExp(r'''part\s+of\s+['"](.+?)['"]''').firstMatch(content);
+    if (partOfMatch != null) {
+      final partOfPath = partOfMatch.group(1)!;
+      final partFileDir = path.dirname(partFilePath);
+      final libraryPath = path.normalize(path.join(partFileDir, partOfPath));
+      if (File(libraryPath).existsSync()) {
+        return libraryPath;
+      }
+    }
+
+    // Try to find by looking for 'part' directive in parent directory
+    final partFileName = path.basename(partFilePath);
+    final partFileDir = path.dirname(partFilePath);
+
+    // Look for Dart files in parent directory that might contain this part
+    final parentDir = Directory(partFileDir);
+    if (parentDir.existsSync()) {
+      for (final entity in parentDir.listSync()) {
+        if (entity is File && entity.path.endsWith('.dart') && entity.path != partFilePath) {
+          try {
+            final potentialLibraryContent = entity.readAsStringSync();
+            // Check if this file has a 'part' directive pointing to our part file
+            final partDirectivePattern = RegExp(r'''part\s+['"](.+?)['"]''');
+            for (final match in partDirectivePattern.allMatches(potentialLibraryContent)) {
+              final partPath = match.group(1)!;
+              final resolvedPartPath = path.normalize(path.join(path.dirname(entity.path), partPath));
+              if (resolvedPartPath == partFilePath || path.basename(resolvedPartPath) == partFileName) {
+                return entity.path;
+              }
+            }
+          } catch (_) {
+            // Ignore read errors
+          }
+        }
+      }
+    }
+
+    return null;
   }
 
   Future<List<File>> _findDartFiles() async {
@@ -242,13 +311,10 @@ class ProjectInstrumenter {
     return false;
   }
 
-  Future<void> _instrumentFile(File file) async {
+  Future<void> _instrumentFile(File file, ParseResult parseResult) async {
     final content = await file.readAsString();
     final relativePath = path.relative(file.path, from: projectRoot);
     final fileId = CodeInstrumenter.generateFileId(projectRoot, file.path);
-
-    // Parse and find executable lines
-    final parseResult = DartFileParser.parseFile(file.path, content);
 
     if (parseResult.executableLines.isEmpty) {
       if (verbose) {
@@ -280,6 +346,12 @@ class ProjectInstrumenter {
 
     // Update source map
     sourceMap.addFile(fileId, relativePath, parseResult.executableLines);
+
+    // If this is a library file that needs import for part files, ensure it has the import
+    if (_libraryFilesNeedingImport.contains(file.path) && parseResult.isPartFile == false) {
+      // The import is already added by the instrumenter for non-part files
+      // No additional action needed
+    }
   }
 
   Future<void> _generateInitFile(String filePath) async {
