@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0
+
+* Fix if-else chain instrumentation to avoid syntax errors
+* When instrumenting `else if` chains, skip recording nested IfStatement lines to prevent inserting hit calls between `}` and `else if`
+
 ## 1.0.0
 
 * Initial release

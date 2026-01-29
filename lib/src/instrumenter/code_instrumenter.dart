@@ -114,20 +114,6 @@ class CodeInstrumenter {
     buffer.writeln();
   }
 
-  /// Check if line is ignorable (comment, empty, directive, etc.)
-  bool _isIgnorableLine(String trimmedLine) {
-    if (trimmedLine.isEmpty) return true;
-    if (trimmedLine.startsWith('//')) return true;
-    if (trimmedLine.startsWith('/*')) return true;
-    if (trimmedLine.startsWith('*')) return true;
-    if (trimmedLine.startsWith('import ')) return true;
-    if (trimmedLine.startsWith('export ')) return true;
-    if (trimmedLine.startsWith('library ')) return true;
-    if (trimmedLine.startsWith('library;')) return true;
-    if (trimmedLine.startsWith('part ')) return true;
-    return false;
-  }
-
   /// Get line indentation
   String _getIndent(String line) {
     final match = RegExp(r'^(\s*)').firstMatch(line);
