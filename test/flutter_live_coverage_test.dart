@@ -63,6 +63,27 @@ void main() {
       expect(stats.coveragePercentage, 50.0);
     });
 
+    test('should record lines whose number is a multiple of 8 (BitSet boundary)', () {
+      // Regression: byteSize was (maxLine + 7) ~/ 8, which dropped the hit on
+      // the last line when maxLine % 8 == 0
+      const sourceMap = '''
+      {
+        "files": {"abc123": "lib/main.dart"},
+        "lines": {"abc123": [1, 8, 16]}
+      }
+      ''';
+
+      CoverageCollector.instance.loadSourceMap(sourceMap);
+
+      CoverageCollector.hit('abc123', 1);
+      CoverageCollector.hit('abc123', 8);
+      CoverageCollector.hit('abc123', 16);
+
+      expect(CoverageCollector.instance.isLineExecuted('abc123', 1), true);
+      expect(CoverageCollector.instance.isLineExecuted('abc123', 8), true);
+      expect(CoverageCollector.instance.isLineExecuted('abc123', 16), true);
+    });
+
     test('should reset coverage data', () {
       const sourceMap = '''
       {

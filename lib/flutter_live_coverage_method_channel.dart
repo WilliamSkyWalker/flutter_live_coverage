@@ -7,7 +7,8 @@ import 'flutter_live_coverage_platform_interface.dart';
 class MethodChannelCodeCoverage extends CodeCoveragePlatform {
   /// The method channel used to interact with the native platform.
   @visibleForTesting
-  final methodChannel = const MethodChannel('code_coverage');
+  // Must match the channel name registered by the native plugin classes
+  final methodChannel = const MethodChannel('flutter_live_coverage');
 
   @override
   Future<String?> getPlatformVersion() async {

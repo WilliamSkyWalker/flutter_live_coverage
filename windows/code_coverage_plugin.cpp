@@ -20,7 +20,7 @@ void CodeCoveragePlugin::RegisterWithRegistrar(
     flutter::PluginRegistrarWindows *registrar) {
   auto channel =
       std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
-          registrar->messenger(), "code_coverage",
+          registrar->messenger(), "flutter_live_coverage",
           &flutter::StandardMethodCodec::GetInstance());
 
   auto plugin = std::make_unique<CodeCoveragePlugin>();

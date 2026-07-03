@@ -46,18 +46,20 @@ dart run flutter_live_coverage:coverage_instrument \
 # Custom include/exclude patterns
 dart run flutter_live_coverage:coverage_instrument \
   -p ./your_flutter_app \
-  -i "lib/**/*.dart" \
-  -e "**/*.g.dart" \
-  -e "**/*.freezed.dart"
+  -i "lib/**.dart" \
+  -e "**.g.dart" \
+  -e "**.freezed.dart"
 ```
 
 CLI Options:
 - `-p, --project`: Flutter project root directory (default: current directory)
 - `-o, --output`: Output directory (default: in-place modification)
-- `-i, --include`: Glob patterns to include (default: `lib/**/*.dart`)
+- `-i, --include`: Glob patterns to include (default: `lib/**.dart`; note that `lib/**/*.dart` would NOT match files directly under `lib/`)
 - `-e, --exclude`: Glob patterns to exclude
 - `-b, --backup`: Backup original files
 - `-v, --verbose`: Show verbose output
+
+Instrumented files are tagged with a marker comment; the tool refuses to instrument an already-instrumented tree, so restore your originals (or use `--output` on a clean checkout) before re-running.
 
 After instrumentation, the following files are generated:
 - `coverage_source_map.json`: Source map file
@@ -222,15 +224,23 @@ genhtml coverage.lcov -o coverage_report
 codecov -f coverage.lcov
 ```
 
+### Known Limitations
+
+- **Expression-bodied functions (`=>`) without a written return type**: named functions and methods that omit their return type (e.g. `f() => ...;` or an `@override` without a type) are not tracked — an override may inherit `void`, which is invisible without type resolution. Declare return types to have them tracked. Typed functions, getters, setters, factory constructors and lambdas written with `=>` **are** tracked (rewritten to an equivalent block body).
+- **`case`/`default` labels** are not tracked (instrumenting them would break empty fall-through cases); the statements inside case bodies are tracked individually instead. The condition line of an `else if` is likewise not tracked, though its body is.
+- Coverage is **binary** (hit/miss) per line; execution counts are not collected.
+
 ### Notes
 
 1. **Performance Impact**: Code instrumentation adds about 5-10% to code size, runtime performance impact is minimal (using BitSet and inline optimization)
 
 2. **Exclude Generated Code**: Recommended to exclude `.g.dart`, `.freezed.dart`, and other generated code files
 
-3. **Security**: Do not hardcode AWS credentials in code, use `--dart-define` or environment variables
+3. **Security**: Anything shipped in a release binary can be extracted, including `--dart-define` values. Never embed long-lived AWS credentials in a distributed app - prefer STS temporary credentials (supported via `sessionToken`), pre-signed upload URLs issued by your backend, or restrict the IAM policy to write-only access on a dedicated bucket for internal test builds.
 
 4. **Storage Cleanup**: Periodically call `cleanupLocalFiles()` to clean up old coverage files
+
+5. **Dependencies**: the CLI's dependencies (`analyzer`, `args`, `glob`) are resolved into apps that depend on this package. This is required for `dart run flutter_live_coverage:coverage_instrument` to work from the host project; unused code is tree-shaken from release builds.
 
 ### License
 
@@ -280,18 +290,20 @@ dart run flutter_live_coverage:coverage_instrument \
 # 自定义包含/排除模式
 dart run flutter_live_coverage:coverage_instrument \
   -p ./your_flutter_app \
-  -i "lib/**/*.dart" \
-  -e "**/*.g.dart" \
-  -e "**/*.freezed.dart"
+  -i "lib/**.dart" \
+  -e "**.g.dart" \
+  -e "**.freezed.dart"
 ```
 
 CLI 选项：
 - `-p, --project`: Flutter 项目根目录（默认当前目录）
 - `-o, --output`: 输出目录（默认原地修改）
-- `-i, --include`: 要包含的 glob 模式（默认 `lib/**/*.dart`）
+- `-i, --include`: 要包含的 glob 模式（默认 `lib/**.dart`；注意 `lib/**/*.dart` 不会匹配 `lib/` 顶层的文件）
 - `-e, --exclude`: 要排除的 glob 模式
 - `-b, --backup`: 备份原始文件
 - `-v, --verbose`: 显示详细输出
+
+插桩后的文件会带有标记注释；工具检测到已插桩的代码会拒绝再次插桩，请先恢复原始代码（或对干净的代码使用 `--output`）再重新运行。
 
 插桩后会生成：
 - `coverage_source_map.json`: 源码映射文件
@@ -456,15 +468,23 @@ genhtml coverage.lcov -o coverage_report
 codecov -f coverage.lcov
 ```
 
+### 已知限制
+
+- **未声明返回类型的表达式函数体（`=>`）**：省略返回类型的具名函数/方法（如 `f() => ...;` 或未写类型的 `@override`）不会被统计——override 可能继承 `void` 返回类型，而不做类型解析无法看到。为函数声明返回类型即可被统计。声明了类型的函数、getter、setter、factory 构造函数以及 lambda 的 `=>` 体**都会**被统计（改写为等价的块体）。
+- **`case`/`default` 标签行**不被统计（对其插桩会破坏空 case 的 fall-through 语义）；case 体内的语句会被逐条统计。`else if` 的条件行同样不统计，但其分支体会被统计。
+- 覆盖率为**二值**（命中/未命中），不收集执行次数。
+
 ### 注意事项
 
 1. **性能影响**：代码插桩会增加约 5-10% 的代码体积，运行时性能影响很小（使用 BitSet 和内联优化）
 
 2. **排除生成代码**：建议排除 `.g.dart`、`.freezed.dart` 等生成的代码文件
 
-3. **安全性**：不要在代码中硬编码 AWS 凭证，使用 `--dart-define` 或环境变量
+3. **安全性**：Release 包中的任何内容（包括 `--dart-define` 的值）都可以被解包提取。不要在分发的应用中内置长期有效的 AWS 凭证——优先使用 STS 临时凭证（通过 `sessionToken` 支持）、由后端签发的预签名上传 URL，或者对内部测试包将 IAM 策略限制为专用 bucket 的只写权限。
 
 4. **存储清理**：定期调用 `cleanupLocalFiles()` 清理旧的覆盖率文件
+
+5. **依赖说明**：CLI 的依赖（`analyzer`、`args`、`glob`）会进入宿主应用的依赖解析。这是让 `dart run flutter_live_coverage:coverage_instrument` 能在宿主项目中运行的必要条件；未使用的代码会在 release 构建中被 tree-shake 掉。
 
 ### 许可证
 

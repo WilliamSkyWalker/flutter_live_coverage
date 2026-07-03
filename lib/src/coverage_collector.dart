@@ -38,8 +38,10 @@ class CoverageCollector {
     var bitSet = _executedLines[fileId];
     if (bitSet == null) {
       // Lazy initialization of BitSet
+      // Line L lives in byte L ~/ 8, so maxLine needs maxLine ~/ 8 + 1 bytes
+      // ((maxLine + 7) ~/ 8 loses the last line when maxLine % 8 == 0)
       final maxLine = _maxLinePerFile[fileId] ?? 10000;
-      final byteSize = (maxLine + 7) ~/ 8;
+      final byteSize = maxLine ~/ 8 + 1;
       bitSet = Uint8List(byteSize);
       _executedLines[fileId] = bitSet;
     }

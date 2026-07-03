@@ -5,14 +5,27 @@ class CodeInstrumenter {
   final String fileId;
   final String packageName;
 
+  /// Marker written into every instrumented file so the CLI can refuse to
+  /// instrument the same file twice (which would corrupt the source map)
+  static const String instrumentationMarker =
+      '// @flutter-live-coverage-instrumented';
+
   CodeInstrumenter(this.fileId, {this.packageName = 'flutter_live_coverage'});
+
+  /// Whether [content] was already instrumented by this tool
+  static bool isInstrumented(String content) =>
+      content.contains(instrumentationMarker);
 
   /// Instrument source code by inserting coverage tracking calls
   String instrument(String sourceCode, ParseResult parseResult) {
-    final lines = sourceCode.split('\n');
+    // Inline edits are newline-free and use original offsets, so they must be
+    // applied first; original line numbers stay valid for the line-based pass
+    final editedSource = _applyInlineEdits(sourceCode, parseResult.inlineEdits);
+    final lines = editedSource.split('\n');
     final executableLines = parseResult.executableLines.toSet();
 
     final buffer = StringBuffer();
+    buffer.writeln(instrumentationMarker);
 
     // If this is a part file, do NOT add import statement
     // Part files share imports with their parent library file
@@ -107,6 +120,28 @@ class CodeInstrumenter {
     return buffer.toString();
   }
 
+  /// Apply inline edits (sorted by offset; at equal offsets the tiebreak puts
+  /// inner closers before outer ones) and substitute the file ID placeholder
+  String _applyInlineEdits(String source, List<InlineEdit> edits) {
+    if (edits.isEmpty) return source;
+
+    final sorted = [...edits]..sort((a, b) {
+        final byOffset = a.start.compareTo(b.start);
+        if (byOffset != 0) return byOffset;
+        return a.tiebreak.compareTo(b.tiebreak);
+      });
+
+    final buffer = StringBuffer();
+    var position = 0;
+    for (final edit in sorted) {
+      buffer.write(source.substring(position, edit.start));
+      buffer.write(edit.text.replaceAll(fileIdPlaceholder, fileId));
+      position = edit.end;
+    }
+    buffer.write(source.substring(position));
+    return buffer.toString();
+  }
+
   /// Add coverage collector import
   void _addCoverageImport(StringBuffer buffer) {
     buffer.writeln(
@@ -120,7 +155,8 @@ class CodeInstrumenter {
     return match?.group(1) ?? '';
   }
 
-  /// Generate unique file ID from path
+  /// Generate file ID from path (may collide; use [FileIdAllocator] to
+  /// guarantee uniqueness across a project)
   static String generateFileId(String projectRoot, String filePath) {
     // Create short unique ID based on relative path
     String relativePath = filePath;
@@ -159,6 +195,32 @@ void initCoverage() {
   }
 }
 
+/// Allocates project-wide unique file IDs.
+///
+/// [CodeInstrumenter.generateFileId] is hash-based and two different paths can
+/// collide, which would silently merge their coverage data. This allocator
+/// detects collisions and appends a suffix to keep IDs unique.
+class FileIdAllocator {
+  final Map<String, String> _pathToId = {};
+  final Map<String, String> _idToPath = {};
+
+  /// Get (or create) the unique ID for [filePath]
+  String idFor(String projectRoot, String filePath) {
+    final existing = _pathToId[filePath];
+    if (existing != null) return existing;
+
+    final base = CodeInstrumenter.generateFileId(projectRoot, filePath);
+    var id = base;
+    var suffix = 1;
+    while (_idToPath.containsKey(id)) {
+      id = '$base-${suffix++}';
+    }
+    _pathToId[filePath] = id;
+    _idToPath[id] = filePath;
+    return id;
+  }
+}
+
 /// Instrumenter configuration
 class InstrumenterConfig {
   /// Glob patterns to include
@@ -177,11 +239,13 @@ class InstrumenterConfig {
   final String? outputDir;
 
   InstrumenterConfig({
-    this.includePatterns = const ['lib/**/*.dart'],
+    // 'lib/**.dart' (not 'lib/**/*.dart'): in package:glob the latter does
+    // not match files directly under lib/, silently skipping lib/main.dart
+    this.includePatterns = const ['lib/**.dart'],
     this.excludePatterns = const [
-      '**/*.g.dart',
-      '**/*.freezed.dart',
-      '**/*.mocks.dart',
+      '**.g.dart',
+      '**.freezed.dart',
+      '**.mocks.dart',
       '**/generated/**',
     ],
     this.packageName = 'flutter_live_coverage',

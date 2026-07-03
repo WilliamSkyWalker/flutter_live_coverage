@@ -3,14 +3,61 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/source/line_info.dart';
 
+/// Placeholder replaced with the actual file ID when inline edits are applied
+const String fileIdPlaceholder = '%%COVERAGE_FILE_ID%%';
+
+/// A newline-free text edit at a source offset, used to instrument constructs
+/// that cannot take a whole inserted line (catch clauses, `=>` bodies,
+/// braceless control-flow bodies). Because the text contains no newline,
+/// original line numbers stay valid.
+class InlineEdit {
+  /// Replace range [start, end) with [text]; start == end is a pure insertion
+  final int start;
+  final int end;
+
+  /// Text to insert; may contain [fileIdPlaceholder]
+  final String text;
+
+  /// Orders edits at the same offset: opening edits carry the construct's
+  /// start offset, closing edits its negation, so at a shared offset closers
+  /// come first and inner closers precede outer ones
+  final int tiebreak;
+
+  /// Line recorded by the hit call embedded in [text], if any
+  final int? hitLine;
+
+  InlineEdit({
+    required this.start,
+    required this.end,
+    required this.text,
+    required this.tiebreak,
+    this.hitLine,
+  }) : assert(!text.contains('\n'));
+
+  InlineEdit.insert(int offset, String text, {required int tiebreak, int? hitLine})
+      : this(start: offset, end: offset, text: text, tiebreak: tiebreak, hitLine: hitLine);
+}
+
 /// Visits AST nodes and collects executable lines
 class ExecutableLineVisitor extends RecursiveAstVisitor<void> {
   final String filePath;
   final List<int> executableLines = [];
+  final List<InlineEdit> inlineEdits = [];
   final LineInfo lineInfo;
-  final CompilationUnit unit;
 
-  ExecutableLineVisitor(this.filePath, this.lineInfo, this.unit);
+  ExecutableLineVisitor(this.filePath, this.lineInfo);
+
+  String _hitCall(int line) =>
+      "CoverageCollector.hit('$fileIdPlaceholder', $line);";
+
+  int _lineOf(int offset) => lineInfo.getLocation(offset).lineNumber;
+
+  /// Common check applied to every statement: the instrumenter inserts a full
+  /// line before the statement, which is only safe in a real statement context
+  /// and never as the braceless body of a control-flow statement.
+  bool _shouldRecord(AstNode node) {
+    return !_isInInvalidContext(node) && !_isInBracelessControlFlow(node);
+  }
 
   /// Check if the node is inside a context where we cannot insert statements
   /// (e.g., inside a list literal, argument list, or collection element)
@@ -75,9 +122,25 @@ class ExecutableLineVisitor extends RecursiveAstVisitor<void> {
     final nodeLine = lineInfo.getLocation(node.offset).lineNumber;
     final lineStart = lineInfo.getOffsetOfLine(nodeLine - 1);
 
-    // Check what contains the start of this line
-    final containerNode = _findDeepestNodeContaining(lineStart);
-    if (containerNode == null) return false;
+    // Find the deepest node containing the start of the line: climb to the
+    // nearest ancestor covering that offset, then descend along the single
+    // containing path (avoids re-walking the whole unit per statement).
+    AstNode scope = node;
+    while (scope.offset > lineStart && scope.parent != null) {
+      scope = scope.parent!;
+    }
+    AstNode containerNode = scope;
+    bool descended = true;
+    while (descended) {
+      descended = false;
+      for (final child in containerNode.childEntities) {
+        if (child is AstNode && child.offset <= lineStart && child.end > lineStart) {
+          containerNode = child;
+          descended = true;
+          break;
+        }
+      }
+    }
 
     // Walk up from the container to see if we're inside an argument list
     AstNode? current = containerNode;
@@ -125,27 +188,9 @@ class ExecutableLineVisitor extends RecursiveAstVisitor<void> {
     return false;
   }
 
-  AstNode? _findDeepestNodeContaining(int offset) {
-    AstNode? result;
-
-    void visit(AstNode node) {
-      if (node.offset <= offset && node.end > offset) {
-        result = node;
-        for (final child in node.childEntities) {
-          if (child is AstNode) {
-            visit(child);
-          }
-        }
-      }
-    }
-
-    visit(unit);
-    return result;
-  }
-
   @override
   void visitExpressionStatement(ExpressionStatement node) {
-    if (!_isInInvalidContext(node) && !_isOnSharedLine(node) && !_isInBracelessControlFlow(node)) {
+    if (_shouldRecord(node) && !_isOnSharedLine(node)) {
       _recordLine(node.offset);
     }
     super.visitExpressionStatement(node);
@@ -153,7 +198,7 @@ class ExecutableLineVisitor extends RecursiveAstVisitor<void> {
 
   @override
   void visitReturnStatement(ReturnStatement node) {
-    if (!_isInInvalidContext(node) && !_isMultiLineConstructorReturn(node) && !_isInBracelessControlFlow(node)) {
+    if (_shouldRecord(node) && !_isMultiLineConstructorReturn(node)) {
       _recordLine(node.offset);
     }
     super.visitReturnStatement(node);
@@ -161,7 +206,7 @@ class ExecutableLineVisitor extends RecursiveAstVisitor<void> {
 
   @override
   void visitVariableDeclarationStatement(VariableDeclarationStatement node) {
-    if (_isInInvalidContext(node) || _isInBracelessControlFlow(node)) {
+    if (!_shouldRecord(node)) {
       super.visitVariableDeclarationStatement(node);
       return;
     }
@@ -175,9 +220,39 @@ class ExecutableLineVisitor extends RecursiveAstVisitor<void> {
     super.visitVariableDeclarationStatement(node);
   }
 
+  /// Wrap a braceless control-flow body in braces with a hit call, via inline
+  /// (newline-free) edits: `if (c)\n  foo();` -> `if (c)\n  { hit(); foo(); }`.
+  /// Line-based insertion before such a body would become the body itself and
+  /// change program semantics; wrapping preserves them exactly.
+  void _wrapBracelessBody(Statement body) {
+    final line = _lineOf(body.offset);
+    inlineEdits.add(InlineEdit.insert(
+      body.offset,
+      '{ ${_hitCall(line)} ',
+      tiebreak: body.offset,
+      hitLine: line,
+    ));
+    inlineEdits.add(InlineEdit.insert(
+      body.end,
+      ' }',
+      tiebreak: -body.offset,
+    ));
+  }
+
   @override
   void visitIfStatement(IfStatement node) {
-    if (_isInInvalidContext(node)) {
+    final thenStatement = node.thenStatement;
+    if (thenStatement is! Block) {
+      _wrapBracelessBody(thenStatement);
+    }
+    final elseStatement = node.elseStatement;
+    if (elseStatement != null &&
+        elseStatement is! Block &&
+        elseStatement is! IfStatement) {
+      _wrapBracelessBody(elseStatement);
+    }
+
+    if (!_shouldRecord(node)) {
       super.visitIfStatement(node);
       return;
     }
@@ -195,23 +270,21 @@ class ExecutableLineVisitor extends RecursiveAstVisitor<void> {
 
   @override
   void visitForStatement(ForStatement node) {
-    if (!_isInInvalidContext(node)) {
+    if (node.body is! Block) {
+      _wrapBracelessBody(node.body);
+    }
+    if (_shouldRecord(node)) {
       _recordLine(node.offset);
     }
     super.visitForStatement(node);
   }
 
   @override
-  void visitForEachPartsWithDeclaration(ForEachPartsWithDeclaration node) {
-    if (!_isInInvalidContext(node)) {
-      _recordLine(node.offset);
-    }
-    super.visitForEachPartsWithDeclaration(node);
-  }
-
-  @override
   void visitWhileStatement(WhileStatement node) {
-    if (!_isInInvalidContext(node)) {
+    if (node.body is! Block) {
+      _wrapBracelessBody(node.body);
+    }
+    if (_shouldRecord(node)) {
       _recordLine(node.offset);
     }
     super.visitWhileStatement(node);
@@ -219,7 +292,10 @@ class ExecutableLineVisitor extends RecursiveAstVisitor<void> {
 
   @override
   void visitDoStatement(DoStatement node) {
-    if (!_isInInvalidContext(node)) {
+    if (node.body is! Block) {
+      _wrapBracelessBody(node.body);
+    }
+    if (_shouldRecord(node)) {
       _recordLine(node.offset);
     }
     super.visitDoStatement(node);
@@ -227,47 +303,120 @@ class ExecutableLineVisitor extends RecursiveAstVisitor<void> {
 
   @override
   void visitSwitchStatement(SwitchStatement node) {
-    if (!_isInInvalidContext(node)) {
+    if (_shouldRecord(node)) {
       _recordLine(node.offset);
     }
     super.visitSwitchStatement(node);
   }
 
-  @override
-  void visitSwitchCase(SwitchCase node) {
-    if (!_isInInvalidContext(node)) {
-      _recordLine(node.offset);
-    }
-    super.visitSwitchCase(node);
-  }
+  // NOTE: switch member labels (case/default) are intentionally NOT recorded.
+  // Inserting a hit call before "case X:" / "default:" is a syntax error
+  // (before the first member) or dead code (after a break), and appending one
+  // after the colon would break empty fall-through cases. The statements
+  // inside case bodies are recorded individually instead.
 
   @override
-  void visitSwitchDefault(SwitchDefault node) {
-    if (!_isInInvalidContext(node)) {
-      _recordLine(node.offset);
-    }
-    super.visitSwitchDefault(node);
+  void visitCatchClause(CatchClause node) {
+    // Inject the hit as the first statement INSIDE the catch block so the
+    // clause line is only marked covered when an exception is actually caught
+    // (a line inserted before "} catch (e) {" would land inside the try block)
+    final line = _lineOf(node.offset);
+    inlineEdits.add(InlineEdit.insert(
+      node.body.leftBracket.end,
+      ' ${_hitCall(line)}',
+      tiebreak: node.offset,
+      hitLine: line,
+    ));
+    super.visitCatchClause(node);
   }
+
+  /// Instrument an expression function body: `=> e` becomes
+  /// `{ hit(); return (e); }` (or `{ hit(); (e); }` when the enclosing
+  /// function is syntactically void, where a `return` of a value would not
+  /// compile). All edits are inline, so line numbers are preserved even for
+  /// multi-line expressions.
+  @override
+  void visitExpressionFunctionBody(ExpressionFunctionBody node) {
+    final useReturn = _expressionBodyForm(node);
+    if (useReturn == null) {
+      super.visitExpressionFunctionBody(node);
+      return;
+    }
+
+    final arrow = node.functionDefinition;
+    final expression = node.expression;
+    final line = _lineOf(expression.offset);
+
+    // The expression is parenthesized so that expressions starting with '{'
+    // (e.g. map literals) cannot be parsed as a block in statement form
+    inlineEdits.add(InlineEdit(
+      start: arrow.offset,
+      end: arrow.end,
+      text: useReturn ? '{ ${_hitCall(line)} return (' : '{ ${_hitCall(line)} (',
+      tiebreak: arrow.offset,
+      hitLine: line,
+    ));
+
+    final semicolon = node.semicolon;
+    if (semicolon != null) {
+      inlineEdits.add(
+          InlineEdit.insert(expression.end, ')', tiebreak: -arrow.offset));
+      inlineEdits.add(
+          InlineEdit.insert(semicolon.end, ' }', tiebreak: -arrow.offset));
+    } else {
+      // Lambda without trailing semicolon (e.g. as an argument)
+      inlineEdits.add(
+          InlineEdit.insert(expression.end, '); }', tiebreak: -arrow.offset));
+    }
+    super.visitExpressionFunctionBody(node);
+  }
+
+  /// Decide how to rewrite an expression body:
+  /// - true: `{ hit(); return (e); }`
+  /// - false: `{ hit(); (e); }` (syntactically void functions and setters,
+  ///   where returning a value would be a compile error)
+  /// - null: skip (named functions/methods without a written return type -
+  ///   an override may inherit `void`, which we cannot see without resolution)
+  bool? _expressionBodyForm(ExpressionFunctionBody node) {
+    final parent = node.parent;
+    if (parent is MethodDeclaration) {
+      if (parent.isSetter || _isVoidType(parent.returnType)) return false;
+      if (parent.returnType == null) return null;
+      return true;
+    }
+    if (parent is FunctionExpression) {
+      final declaration = parent.parent;
+      if (declaration is FunctionDeclaration) {
+        if (declaration.isSetter || _isVoidType(declaration.returnType)) {
+          return false;
+        }
+        if (declaration.returnType == null) return null;
+        return true;
+      }
+      // Bare lambda: `=> e` is spec-equivalent to `{ return e; }` because the
+      // closure's return type is inferred from its body
+      return true;
+    }
+    if (parent is ConstructorDeclaration) {
+      // Only factory constructors can have expression bodies
+      return true;
+    }
+    return null;
+  }
+
+  bool _isVoidType(TypeAnnotation? type) => type?.toSource() == 'void';
 
   @override
   void visitTryStatement(TryStatement node) {
-    if (!_isInInvalidContext(node)) {
+    if (_shouldRecord(node)) {
       _recordLine(node.offset);
     }
     super.visitTryStatement(node);
   }
 
   @override
-  void visitCatchClause(CatchClause node) {
-    if (!_isInInvalidContext(node)) {
-      _recordLine(node.offset);
-    }
-    super.visitCatchClause(node);
-  }
-
-  @override
   void visitAssertStatement(AssertStatement node) {
-    if (!_isInInvalidContext(node)) {
+    if (_shouldRecord(node)) {
       _recordLine(node.offset);
     }
     super.visitAssertStatement(node);
@@ -275,7 +424,7 @@ class ExecutableLineVisitor extends RecursiveAstVisitor<void> {
 
   @override
   void visitBreakStatement(BreakStatement node) {
-    if (!_isInInvalidContext(node)) {
+    if (_shouldRecord(node)) {
       _recordLine(node.offset);
     }
     super.visitBreakStatement(node);
@@ -283,40 +432,15 @@ class ExecutableLineVisitor extends RecursiveAstVisitor<void> {
 
   @override
   void visitContinueStatement(ContinueStatement node) {
-    if (!_isInInvalidContext(node)) {
+    if (_shouldRecord(node)) {
       _recordLine(node.offset);
     }
     super.visitContinueStatement(node);
   }
 
   @override
-  void visitThrowExpression(ThrowExpression node) {
-    // ThrowExpression can appear in various contexts, only record if in statement context
-    if (!_isInInvalidContext(node)) {
-      // Check if it's a direct child of an ExpressionStatement
-      if (node.parent is ExpressionStatement) {
-        // Already handled by visitExpressionStatement
-        super.visitThrowExpression(node);
-        return;
-      }
-    }
-    super.visitThrowExpression(node);
-  }
-
-  @override
-  void visitRethrowExpression(RethrowExpression node) {
-    if (!_isInInvalidContext(node)) {
-      if (node.parent is ExpressionStatement) {
-        super.visitRethrowExpression(node);
-        return;
-      }
-    }
-    super.visitRethrowExpression(node);
-  }
-
-  @override
   void visitYieldStatement(YieldStatement node) {
-    if (!_isInInvalidContext(node)) {
+    if (_shouldRecord(node)) {
       _recordLine(node.offset);
     }
     super.visitYieldStatement(node);
@@ -340,7 +464,7 @@ class DartFileParser {
       throwIfDiagnostics: false,
     );
 
-    final visitor = ExecutableLineVisitor(filePath, result.lineInfo, result.unit);
+    final visitor = ExecutableLineVisitor(filePath, result.lineInfo);
     result.unit.accept(visitor);
 
     // Check if this is a part file
@@ -365,6 +489,7 @@ class DartFileParser {
     return ParseResult(
       filePath: filePath,
       executableLines: visitor.executableLines..sort(),
+      inlineEdits: visitor.inlineEdits,
       unit: result.unit,
       lineInfo: result.lineInfo,
       isPartFile: isPartFile,
@@ -391,7 +516,14 @@ class DartFileParser {
 /// Parse result
 class ParseResult {
   final String filePath;
+
+  /// Lines instrumented by inserting a hit line before them
   final List<int> executableLines;
+
+  /// Inline (newline-free) edits for constructs that cannot take an inserted
+  /// line: catch clauses, `=>` bodies, braceless control-flow bodies
+  final List<InlineEdit> inlineEdits;
+
   final CompilationUnit unit;
   final LineInfo lineInfo;
   final bool isPartFile;
@@ -401,12 +533,36 @@ class ParseResult {
   ParseResult({
     required this.filePath,
     required this.executableLines,
+    this.inlineEdits = const [],
     required this.unit,
     required this.lineInfo,
     this.isPartFile = false,
     this.libraryDirectiveLine,
     this.lastImportLine,
   });
+
+  /// All lines that carry a hit call (line-based plus inline), for the source map
+  List<int> get allCoveredLines {
+    final lines = <int>{...executableLines};
+    for (final edit in inlineEdits) {
+      final hitLine = edit.hitLine;
+      if (hitLine != null) lines.add(hitLine);
+    }
+    return lines.toList()..sort();
+  }
+
+  /// Copy that instruments nothing (used to inject only the coverage import
+  /// into library files whose part files are instrumented)
+  ParseResult importOnly() => ParseResult(
+        filePath: filePath,
+        executableLines: const [],
+        inlineEdits: const [],
+        unit: unit,
+        lineInfo: lineInfo,
+        isPartFile: isPartFile,
+        libraryDirectiveLine: libraryDirectiveLine,
+        lastImportLine: lastImportLine,
+      );
 
   /// Get total line count
   int get totalLines => lineInfo.lineCount;
@@ -416,5 +572,6 @@ class ParseResult {
 
   @override
   String toString() =>
-      'ParseResult($filePath: $executableLineCount executable lines, isPartFile: $isPartFile)';
+      'ParseResult($filePath: $executableLineCount executable lines, '
+      '${inlineEdits.length} inline edits, isPartFile: $isPartFile)';
 }

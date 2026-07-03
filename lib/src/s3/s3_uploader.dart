@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:aws_common/aws_common.dart';
 import 'package:aws_signature_v4/aws_signature_v4.dart';
+import 'package:path/path.dart' as p;
 
 import 's3_config.dart';
 
@@ -31,7 +32,7 @@ class S3Uploader {
     Map<String, String>? metadata,
   }) async {
     final content = await file.readAsBytes();
-    final key = customKey ?? _generateKey(file.path.split('/').last);
+    final key = customKey ?? _generateKey(p.basename(file.path));
 
     return uploadBytes(
       content,

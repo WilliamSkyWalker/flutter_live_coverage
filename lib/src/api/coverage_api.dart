@@ -195,6 +195,7 @@ class CodeCoverageApi {
   }) async {
     File? localFile;
     S3UploadResult? s3Result;
+    bool localFileDeleted = false;
 
     // Save locally
     if (saveLocally) {
@@ -210,6 +211,7 @@ class CodeCoverageApi {
         try {
           await localFile.delete();
           localFile = null; // Mark as deleted
+          localFileDeleted = true;
         } catch (_) {
           // Deletion failure doesn't affect main flow
         }
@@ -221,7 +223,7 @@ class CodeCoverageApi {
       s3Result: s3Result,
       stats: getStats(),
       timestamp: DateTime.now(),
-      localFileDeleted: s3Result?.success == true && deleteLocalOnUploadSuccess,
+      localFileDeleted: localFileDeleted,
     );
 
     onExportComplete?.call(result);

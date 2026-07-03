@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'coverage_collector.dart';
 
 /// LCOV format coverage report generator
@@ -63,42 +65,6 @@ class LcovGenerator {
       'files': allCoverage.map((f) => f.toJson()).toList(),
     };
 
-    return _jsonEncode(data);
-  }
-
-  /// Simple JSON encoding (avoid extra dependencies)
-  String _jsonEncode(dynamic data, {int indent = 0}) {
-    final spaces = '  ' * indent;
-    final nextSpaces = '  ' * (indent + 1);
-
-    if (data == null) return 'null';
-    if (data is bool) return data.toString();
-    if (data is num) return data.toString();
-    if (data is String) return '"${_escapeString(data)}"';
-
-    if (data is List) {
-      if (data.isEmpty) return '[]';
-      final items =
-          data.map((item) => '$nextSpaces${_jsonEncode(item, indent: indent + 1)}');
-      return '[\n${items.join(',\n')}\n$spaces]';
-    }
-
-    if (data is Map) {
-      if (data.isEmpty) return '{}';
-      final entries = data.entries.map((e) =>
-          '$nextSpaces"${_escapeString(e.key.toString())}": ${_jsonEncode(e.value, indent: indent + 1)}');
-      return '{\n${entries.join(',\n')}\n$spaces}';
-    }
-
-    return '"$data"';
-  }
-
-  String _escapeString(String s) {
-    return s
-        .replaceAll('\\', '\\\\')
-        .replaceAll('"', '\\"')
-        .replaceAll('\n', '\\n')
-        .replaceAll('\r', '\\r')
-        .replaceAll('\t', '\\t');
+    return const JsonEncoder.withIndent('  ').convert(data);
   }
 }

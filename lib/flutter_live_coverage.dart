@@ -51,10 +51,10 @@ export 'src/storage/coverage_storage.dart';
 export 'src/s3/s3_config.dart';
 export 'src/s3/s3_uploader.dart';
 
-// Instrumentation tools (CLI only)
+// Instrumentation source map (runtime-safe; the parser/instrumenter/CLI live
+// under src/instrumenter/ and are intentionally NOT exported here so that
+// apps importing this library don't compile package:analyzer)
 export 'src/instrumenter/source_map.dart';
-export 'src/instrumenter/dart_parser.dart';
-export 'src/instrumenter/code_instrumenter.dart';
 
 // Main API
 export 'src/api/coverage_api.dart';
